@@ -1,0 +1,55 @@
+
+name: Build XENZ APK
+
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - name: Checkout (with submodules)
+        uses: actions/checkout@v4
+        with:
+          submodules: recursive
+
+      - name: Set up JDK
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - name: Free disk space
+        run: |
+          sudo rm -rf /usr/local/lib/android/sdk/ndk /opt/hostedtoolcache/CodeQL /usr/share/dotnet || true
+          df -h /
+
+      - name: Apply XENZ changes
+        run: |
+          patch -p1 < xenz/xenz-rebrand-theme-splash.patch
+          unzip -o xenz/xenz-app-icons.zip
+
+      - name: Install Android SDK + NDK
+        run: ./scripts/setup.sh
+
+      - name: Write local.properties
+        env:
+          TG_API_ID: ${{ secrets.TELEGRAM_API_ID }}
+          TG_API_HASH: ${{ secrets.TELEGRAM_API_HASH }}
+        run: |
+          [ -f local.properties ] || cp local.properties.sample local.properties
+          sed -i '/^telegram.api_id=/d;/^telegram.api_hash=/d' local.properties
+          echo "telegram.api_id=${TG_API_ID}" >> local.properties
+          echo "telegram.api_hash=${TG_API_HASH}" >> local.properties
+          sed -i 's/^app.name=.*/app.name=XENZ/;s/^app.id=.*/app.id=com.xenz.messenger/' local.properties
+
+      - name: Build debug APK
+        run: ./gradlew assembleLatestUniversalDebug --no-daemon
+
+      - name: Upload APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: xenz-apk
+          path: app/build/outputs/apk/**/*.apk
+          
